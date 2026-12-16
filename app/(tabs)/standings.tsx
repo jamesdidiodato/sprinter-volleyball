@@ -1,3 +1,4 @@
+import { PlayerPhoto } from '@/components/PlayerPhoto';
 import React, { useState } from 'react';
 import {
   StyleSheet,
@@ -13,7 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import Colors from '@/constants/colors';
 import { useVolleyball, Player, LadderWeekData, getTeamDisplayName } from '@/lib/volleyball-context';
@@ -187,7 +188,10 @@ export default function StandingsScreen() {
     return (
       <View style={[styles.tableRow, { backgroundColor: theme.card, borderColor: theme.border }]}>
         <Text style={[styles.tdCell, styles.rankW, { color: theme.textSecondary }]}>{index + 1}</Text>
-        <Text style={[styles.tdCell, styles.nameW, { color: theme.text, fontFamily: 'Inter_600SemiBold' }]} numberOfLines={1}>{item.name}</Text>
+        <View style={[styles.nameW, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+          <PlayerPhoto player={item} size={24} />
+          <Text style={[styles.tdCell, { flex: 1 }, { color: theme.text, fontFamily: 'Inter_600SemiBold' }]} numberOfLines={1}>{item.name}</Text>
+        </View>
         <Text style={[styles.tdCell, styles.ptsW, { color: theme.tint, fontFamily: 'Inter_700Bold' }]}>
           {item.seasonPoints ?? 0}
         </Text>

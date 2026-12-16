@@ -232,7 +232,7 @@ function WeekCard({ entry }: { entry: WeekHistoryEntry }) {
           {entry.rankings.slice(0, 4).map((r, i) => {
             const team = entry.teams.find(t => t.name === r.teamName);
             const displayName = team ? getTeamDisplayName(team) : r.teamName;
-            const playerNames = team ? team.players.map(p => p.name).join(', ') : '';
+            const playerNames = team ? team.players.map(p => p.subName ? p.subName + ' (for ' + p.name + ')' : p.name).join(', ') : '';
             return (
               <View key={i} style={styles.summaryRow}>
                 <Text style={[styles.summaryRank, { color: i === 0 ? theme.tint : theme.textSecondary }]}>
@@ -261,7 +261,7 @@ function WeekCard({ entry }: { entry: WeekHistoryEntry }) {
             {entry.rankings.map((r, i) => {
               const team = entry.teams.find(t => t.name === r.teamName);
               const displayName = team ? getTeamDisplayName(team) : r.teamName;
-              const playerNames = team ? team.players.map(p => p.name).join(', ') : '';
+              const playerNames = team ? team.players.map(p => p.subName ? p.subName + ' (for ' + p.name + ')' : p.name).join(', ') : '';
               return (
                 <View key={i} style={[styles.rankRow, { borderBottomColor: theme.border }]}>
                   <Text style={[styles.rankNum, { color: theme.tint }]}>#{r.rank}</Text>
@@ -309,7 +309,7 @@ function WeekCard({ entry }: { entry: WeekHistoryEntry }) {
               <View key={team.id} style={styles.teamBlock}>
                 <Text style={[styles.teamBlockName, { color: theme.text }]}>{getTeamDisplayName(team)}</Text>
                 <Text style={[styles.teamPlayers, { color: theme.textSecondary }]}>
-                  {team.players.map(p => p.name).join(', ')}
+                  {team.players.map(p => p.subName ? p.subName + ' (for ' + p.name + ')' : p.name).join(', ')}
                 </Text>
               </View>
             ))}
@@ -432,7 +432,7 @@ function LadderWeekCard({ entry }: { entry: LadderHistoryEntry }) {
               <View key={team.id} style={styles.teamBlock}>
                 <Text style={[styles.teamBlockName, { color: theme.text }]}>{getTeamDisplayName(team)}</Text>
                 <Text style={[styles.teamPlayers, { color: theme.textSecondary }]}>
-                  {team.players.map((p: any) => p.name).join(', ')}
+                  {team.players.map((p: any) => p.subName ? p.subName + ' (for ' + p.name + ')' : p.name).join(', ')}
                 </Text>
               </View>
             ))}

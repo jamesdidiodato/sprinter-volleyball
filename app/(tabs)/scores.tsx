@@ -1,3 +1,4 @@
+import { Champions, Recap } from '@/components/WeekResults';
 import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
@@ -418,14 +419,7 @@ function LadderScoresView() {
         {completedGamesAllRounds} of {totalGamesAllRounds} games completed
       </Text>
 
-      {ladderWeek.phase === 'complete' && (
-        <View style={[styles.allDoneBanner, { backgroundColor: theme.success + '20', borderColor: theme.success }]}>
-          <Ionicons name="trophy" size={20} color={theme.success} />
-          <Text style={[styles.allDoneText, { color: theme.success }]}>
-            All rounds complete! Generate a new week from the Teams tab.
-          </Text>
-        </View>
-      )}
+      {ladderWeek.phase === 'complete' && <Champions key={ladderWeek.teams[0].id} week={ladderWeek} />}
 
       <View style={styles.roundSection}>
         <View style={[styles.roundHeader, { borderLeftColor: theme.tint }]}>
@@ -600,15 +594,10 @@ export default function ScoresScreen() {
           {totalCompleted} of {totalGames} games completed
         </Text>
 
-        {currentWeek.phase === 'complete' && (
-          <View style={[styles.allDoneBanner, { backgroundColor: theme.success + '20', borderColor: theme.success }]}>
-            <Ionicons name="trophy" size={20} color={theme.success} />
-            <Text style={[styles.allDoneText, { color: theme.success }]}>
-              Week complete! Generate a new week from the Teams tab.
-            </Text>
-          </View>
-        )}
+        {currentWeek.phase === 'complete' && <Champions key={currentWeek.teams[0].id} week={currentWeek} />}
 
+        {currentWeek.phase === 'semifinals' && semiCompleted === 0 &&
+          <Recap key={currentWeek.semifinalGames[0].id} week={currentWeek} />}
         <RoundSection
           title="Round Robin"
           subtitle={currentWeek.teams.length > 4 ? `${currentWeek.games.length} games (max 4 rounds)` : "All teams play each other"}

@@ -1,3 +1,5 @@
+import { PlayerPhoto } from '@/components/PlayerPhoto';
+import { WeeklyRoster } from '@/components/WeeklyRoster';
 import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
@@ -76,7 +78,10 @@ function TeamCard({ team, index, editMode, selectedPlayer, onPlayerTap }: {
             <View style={[styles.miniPosBadge, { backgroundColor: posColor }]}>
               <Text style={styles.miniPosText}>{POSITION_LABELS[player.position]}</Text>
             </View>
-            <Text style={[styles.playerItemName, { color: theme.text }]} numberOfLines={1}>{player.name}</Text>
+            <PlayerPhoto player={player} />
+            <Text style={[styles.playerItemName, { color: theme.text }]} numberOfLines={2}>
+              {player.name}{player.subName && <Text style={{ color: theme.tint }}> · Sub: {player.subName}</Text>}
+            </Text>
             {isSelected && (
               <Ionicons name="checkmark-circle" size={20} color={theme.tint} />
             )}
@@ -95,7 +100,7 @@ export default function TeamsScreen() {
   const isDark = colorScheme === 'dark';
   const theme = isDark ? Colors.dark : Colors.light;
   const insets = useSafeAreaInsets();
-  const { currentWeek, ladderWeek, generateNewWeek, swapPlayers, swapLadderCourtTeams, getTeamRankings, settings } = useVolleyball();
+  const { currentWeek, ladderWeek, swapPlayers, swapLadderCourtTeams, getTeamRankings, settings } = useVolleyball();
 
   const [editMode, setEditMode] = useState(false);
   const [selectedPlayer, setSelectedPlayer] = useState<{ playerId: string; teamId: string } | null>(null);
@@ -110,11 +115,12 @@ export default function TeamsScreen() {
   const activeTeams = isLadder ? ladderWeek?.teams : currentWeek?.teams;
   const activeWeekNumber = isLadder ? ladderWeek?.weekNumber : currentWeek?.weekNumber;
 
+  const [roster, setRoster] = useState<"new" | "edit" | null>(null);
   const handleGenerate = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setEditMode(false);
     setSelectedPlayer(null);
-    generateNewWeek();
+    setRoster("new");
   };
 
   const hasAnyScores = isLadder
@@ -157,8 +163,8 @@ export default function TeamsScreen() {
         t1Id: selectedPlayer.teamId,
         p2Id: playerId,
         t2Id: teamId,
-        p1Name: p1.name,
-        p2Name: p2.name,
+        p1Name: p1.subName || p1.name,
+        p2Name: p2.subName || p2.name,
       });
       setShowSwapConfirm(true);
     }
@@ -257,6 +263,12 @@ export default function TeamsScreen() {
         </View>
       )}
 
+      {roster && <WeeklyRoster teams={roster === "edit" ? activeTeams : undefined} onClose={() => setRoster(null)} />}
+      {activeWeek && activeWeek.phase !== 'complete' && !editMode && (
+        <Pressable onPress={() => setRoster("edit")} style={{ padding: 14, marginBottom: 10, borderRadius: 12, backgroundColor: theme.card }}>
+          <Text style={{ color: theme.tint, fontWeight: '700', textAlign: 'center' }}>Edit substitutes · Week {activeWeekNumber}</Text>
+        </Pressable>
+      )}
       <View style={styles.buttonCol}>
         <Pressable
           onPress={handleGenerate}

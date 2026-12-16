@@ -1,3 +1,4 @@
+import { PlayerPhoto } from '@/components/PlayerPhoto';
 import React, { useState, useCallback } from 'react';
 import {
   StyleSheet,
@@ -46,6 +47,7 @@ function PlayerRow({ player, onEdit }: { player: any; onEdit: (id: string, name:
 
   return (
     <View style={[styles.playerRow, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <PlayerPhoto player={player} edit size={40} />
       <View style={[styles.positionBadge, { backgroundColor: posColor }]}>
         <Text style={styles.positionText}>{POSITION_LABELS[player.position]}</Text>
       </View>
@@ -107,7 +109,7 @@ export default function PlayersScreen() {
   const filtered = filter === 'All' ? players : players.filter(p => p.position === filter);
 
   const allPositions = Array.from(new Set(players.map(p => p.position)));
-  const positions: Array<string> = ['All', ...allPositions];
+  const positions: Array<Position | 'All'> = ['All', ...allPositions];
 
   const handleLeave = () => {
     leaveLeague();

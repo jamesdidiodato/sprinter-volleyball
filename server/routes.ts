@@ -1,3 +1,4 @@
+import { getRankingsFromGames, validateSubs, assignSubs } from "../shared/week";
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "node:http";
 import { storage } from "./storage";
@@ -6,6 +7,7 @@ import { randomUUID } from "crypto";
 type Position = 'Setter' | 'Hitter' | 'Libero' | 'Defender';
 
 interface Player {
+  subName?: string;
   id: string;
   name: string;
   position: Position;
@@ -43,6 +45,7 @@ interface WeekData {
 type LeagueFormat = 'roundRobin' | 'ladder';
 
 interface LeagueSettings {
+  photos?: Record<string, string>;
   playersPerTeam: number;
   numTeams: number;
   format: LeagueFormat;
@@ -178,32 +181,6 @@ function generateRoundRobinGames(teams: Team[]): Game[] {
     rotating.push(rotating.shift()!);
   }
   return games;
-}
-
-function getRankingsFromGames(teams: Team[], games: Game[]) {
-  const teamStats = teams.map(team => {
-    let totalPoints = 0, totalPointsAllowed = 0, wins = 0, losses = 0;
-    games.forEach(game => {
-      if (!game.completed) return;
-      if (game.team1Id === team.id) {
-        totalPoints += game.team1Score ?? 0;
-        totalPointsAllowed += game.team2Score ?? 0;
-        if ((game.team1Score ?? 0) > (game.team2Score ?? 0)) wins++; else losses++;
-      } else if (game.team2Id === team.id) {
-        totalPoints += game.team2Score ?? 0;
-        totalPointsAllowed += game.team1Score ?? 0;
-        if ((game.team2Score ?? 0) > (game.team1Score ?? 0)) wins++; else losses++;
-      }
-    });
-    const pointDifferential = totalPoints - totalPointsAllowed;
-    return { team, totalPoints, totalPointsAllowed, pointDifferential, wins, losses, rank: 0 };
-  });
-  teamStats.sort((a, b) => {
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    return b.pointDifferential - a.pointDifferential;
-  });
-  teamStats.forEach((s, i) => { s.rank = i + 1; });
-  return teamStats;
 }
 
 function hasSemifinals(numTeams: number): boolean {
@@ -353,18 +330,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const leagueId = parseInt(getParamId(req.params, 'id'));
       const league = await storage.getLeague(leagueId);
       if (!league) return res.status(404).json({ error: "League not found" });
+      res.set("Cache-Control", "private, no-store");
       storage.touchLeague(leagueId).catch(() => {});
       const leagueSettings = (league.settings as LeagueSettings) || { playersPerTeam: 4, numTeams: 4, format: 'roundRobin' };
       const isLadder = leagueSettings.format === 'ladder';
       return res.json({
         id: league.id,
         name: league.name,
-        joinCode: league.joinCode,
+        photos: req.header("X-League-Code") === league.joinCode ? (leagueSettings.photos || {}) : undefined,
         players: league.players,
         currentWeek: isLadder ? null : league.currentWeek,
         ladderWeek: isLadder ? league.currentWeek : null,
         history: league.history,
-        settings: leagueSettings,
+        settings: { ...leagueSettings, photos: undefined },
       });
     } catch (e: any) {
       console.error("Get league error:", e);
@@ -399,6 +377,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.put("/api/leagues/:id/players/:playerId/photo", async (req, res) => {
+    const league = await storage.getLeague(Number(req.params.id));
+    if (!league || req.header("X-League-Code") !== league.joinCode)
+      return res.status(403).json({ error: "Rejoin the league to edit photos" });
+    const id = req.params.playerId;
+    if (!(league.players as Player[]).some(p => p.id === id))
+      return res.status(404).json({ error: "Player missing" });
+    const photo = req.body?.photo;
+    if (photo !== null && (typeof photo !== "string" || photo.length > 64000 ||
+        !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo)))
+      return res.status(400).json({ error: "Expected a small JPEG" });
+    await storage.setPhoto(league.id, id, photo);
+    return res.json({ success: true });
+  });
+
+  app.put("/api/leagues/:id/substitutions", async (req, res) => {
+    const league = await storage.getLeague(Number(req.params.id));
+    if (!league || req.header("X-League-Code") !== league.joinCode)
+      return res.status(403).json({ error: "Rejoin the league to edit substitutes" });
+    const week = league.currentWeek as WeekData | LadderWeekData | null;
+    if (!week || week.teams[0]?.id !== req.body?.teamId || week.phase === "complete")
+      return res.status(409).json({ error: "Week changed" });
+    const subs = validateSubs(req.body.subs, league.players as Player[]);
+    if (!subs) return res.status(400).json({ error: "Invalid substitutions" });
+    const teams = week.teams.map(t => ({ ...t, players: assignSubs(t.players, subs) }));
+    const updated = { ...week, teams };
+    if (!await storage.replaceWeek(league.id, week, updated))
+      return res.status(409).json({ error: "Week changed" });
+    return res.json("rounds" in week ? { ladderWeek: updated } : { currentWeek: updated });
+  });
+
   app.post("/api/leagues/:id/generate-week", async (req: Request, res: Response) => {
     try {
       const league = await storage.getLeague(parseInt(getParamId(req.params, 'id')));
@@ -406,6 +415,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const players = league.players as Player[];
       const settings = (league.settings as LeagueSettings) || { playersPerTeam: 4, numTeams: 4, format: 'roundRobin' };
       const isLadder = settings.format === 'ladder';
+      const subs = validateSubs(req.body?.subs ?? [], players);
+      if (!subs) return res.status(400).json({ error: "Invalid substitutions" });
+      const roster = assignSubs(players, subs);
       const currentWeekRaw = league.currentWeek;
       let history = (league.history as any[]) || [];
 
@@ -424,7 +436,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
 
-        const teams = generateTeams(players, settings);
+        const teams = generateTeams(roster, settings);
         const firstRound = generateLadderRound(teams, 1);
         const teamPoints: Record<string, number> = {};
         teams.forEach(t => { teamPoints[t.id] = 0; });
@@ -466,7 +478,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      const teams = generateTeams(players, settings);
+      const teams = generateTeams(roster, settings);
       const games = generateRoundRobinGames(teams);
       const weekNumber = currentWeek ? currentWeek.weekNumber + 1 : 1;
       const newWeek: WeekData = { teams, games, semifinalGames: [], finalGames: [], weekNumber, phase: 'roundRobin' };
@@ -800,6 +812,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (round.courts.every(c => c.game.completed)) {
         round.completed = true;
+        if (roundNumber === ladderWeek.totalRounds) updatedLadder.phase = 'complete';
       }
       updatedLadder.rounds[roundIdx] = round;
 
@@ -873,7 +886,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       updatedRound.completed = false;
       updatedRounds[roundIdx] = updatedRound;
 
-      const updatedLadder = { ...ladderWeek, rounds: updatedRounds, teamPoints: updatedPoints };
+      const updatedLadder = { ...ladderWeek, phase: 'playing' as const, rounds: updatedRounds, teamPoints: updatedPoints };
       await storage.updateLeague(league.id, { currentWeek: updatedLadder, players });
       return res.json({ ladderWeek: updatedLadder, players });
     } catch (e: any) {
@@ -1074,7 +1087,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         joinCode: l.joinCode,
         playerCount: Array.isArray(l.players) ? (l.players as any[]).length : 0,
         weeksPlayed: Array.isArray(l.history) ? (l.history as any[]).length : 0,
-        settings: l.settings || { playersPerTeam: 4, numTeams: 4 },
+        settings: { ...((l.settings as LeagueSettings) || { playersPerTeam: 4, numTeams: 4 }), photos: undefined },
         createdAt: l.createdAt,
         lastAccessedAt: l.lastAccessedAt,
       }));

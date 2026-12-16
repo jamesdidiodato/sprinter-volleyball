@@ -1,4 +1,4 @@
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql, and } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { leagues, type League, type InsertLeague } from "../shared/schema";
@@ -13,6 +13,8 @@ const pool = new Pool({
 const db = drizzle(pool);
 
 export interface IStorage {
+  setPhoto(id: number, playerId: string, photo: string | null): Promise<void>;
+  replaceWeek(id: number, previous: unknown, week: unknown): Promise<boolean>;
   createLeague(data: InsertLeague & { players: any[]; settings?: any }): Promise<League>;
   getLeagueByCode(joinCode: string): Promise<League | undefined>;
   getLeague(id: number): Promise<League | undefined>;
@@ -23,6 +25,23 @@ export interface IStorage {
 }
 
 class DatabaseStorage implements IStorage {
+  async setPhoto(id: number, playerId: string, photo: string | null) {
+    // Update one key without duplicating images in weekly snapshots or score responses.
+    const photos = sql`coalesce(${leagues.settings}->'photos', '{}'::jsonb)`;
+    const updated = photo === null ? sql`${photos} - ${playerId}::text`
+      : sql`${photos} || jsonb_build_object(${playerId}::text, ${photo}::text)`;
+    await db.update(leagues).set({
+      settings: sql`jsonb_set(${leagues.settings}, '{photos}', ${updated})`,
+    }).where(eq(leagues.id, id));
+  }
+
+  async replaceWeek(id: number, previous: unknown, week: unknown) {
+    const rows = await db.update(leagues).set({ currentWeek: week })
+      .where(and(eq(leagues.id, id), sql`${leagues.currentWeek} = ${JSON.stringify(previous)}::jsonb`))
+      .returning({ id: leagues.id });
+    return rows.length === 1;
+  }
+
   async createLeague(data: InsertLeague & { players: any[]; settings?: any }): Promise<League> {
     const [league] = await db.insert(leagues).values({
       name: data.name,

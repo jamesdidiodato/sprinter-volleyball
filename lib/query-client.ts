@@ -30,13 +30,14 @@ export async function apiRequest(
   method: string,
   route: string,
   data?: unknown | undefined,
+  code?: string,
 ): Promise<Response> {
   const baseUrl = getApiUrl();
   const url = new URL(route, baseUrl);
 
   const res = await fetch(url.toString(), {
     method,
-    headers: data ? { "Content-Type": "application/json" } : {},
+    headers: { ...(data ? { "Content-Type": "application/json" } : {}), ...(code ? { "X-League-Code": code } : {}) },
     body: data ? JSON.stringify(data) : undefined,
     credentials: "include",
   });

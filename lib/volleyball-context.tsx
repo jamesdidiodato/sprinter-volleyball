@@ -1,3 +1,4 @@
+import { getRankingsFromGames, type Substitution } from '../shared/week';
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiRequest } from './query-client';
@@ -5,6 +6,7 @@ import { apiRequest } from './query-client';
 export type Position = 'Setter' | 'Hitter' | 'Libero' | 'Defender';
 
 export interface Player {
+  subName?: string;
   id: string;
   name: string;
   position: Position;
@@ -97,7 +99,10 @@ interface VolleyballContextValue {
   league: LeagueInfo | null;
   settings: LeagueSettings;
   updatePlayerName: (id: string, name: string) => void;
-  generateNewWeek: () => void;
+  photos: Record<string, string>;
+  savePhoto: (id: string, photo: string | null) => Promise<void>;
+  saveSubs: (teamId: string, subs: Substitution[]) => Promise<void>;
+  generateNewWeek: (subs?: Substitution[]) => Promise<void>;
   swapPlayers: (player1Id: string, team1Id: string, player2Id: string, team2Id: string) => void;
   swapLadderCourtTeams: (roundNumber: number, courtANumber: number, teamAId: string, courtBNumber: number, teamBId: string) => void;
   submitScore: (gameId: string, team1Score: number, team2Score: number, round: 'roundRobin' | 'semifinal' | 'final') => void;
@@ -121,50 +126,16 @@ const VolleyballContext = createContext<VolleyballContextValue | null>(null);
 const LEAGUE_KEY = 'vb_league_info';
 const DEFAULT_SETTINGS: LeagueSettings = { playersPerTeam: 4, numTeams: 4, format: 'roundRobin' };
 
-function getRankingsFromGames(teams: Team[], games: Game[]): Array<{ team: Team; totalPoints: number; totalPointsAllowed: number; pointDifferential: number; wins: number; losses: number; rank: number }> {
-  const teamStats = teams.map(team => {
-    let totalPoints = 0;
-    let totalPointsAllowed = 0;
-    let wins = 0;
-    let losses = 0;
-
-    games.forEach(game => {
-      if (!game.completed) return;
-      if (game.team1Id === team.id) {
-        totalPoints += game.team1Score ?? 0;
-        totalPointsAllowed += game.team2Score ?? 0;
-        if ((game.team1Score ?? 0) > (game.team2Score ?? 0)) wins++;
-        else losses++;
-      } else if (game.team2Id === team.id) {
-        totalPoints += game.team2Score ?? 0;
-        totalPointsAllowed += game.team1Score ?? 0;
-        if ((game.team2Score ?? 0) > (game.team1Score ?? 0)) wins++;
-        else losses++;
-      }
-    });
-
-    const pointDifferential = totalPoints - totalPointsAllowed;
-    return { team, totalPoints, totalPointsAllowed, pointDifferential, wins, losses, rank: 0 };
-  });
-
-  teamStats.sort((a, b) => {
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    return b.pointDifferential - a.pointDifferential;
-  });
-  teamStats.forEach((s, i) => { s.rank = i + 1; });
-
-  return teamStats;
-}
-
 export function getTeamDisplayName(team: Team): string {
   const first = team.players[0];
   if (first && first.name.trim()) {
-    return `${team.name} - ${first.name}`;
+    return `${team.name} - ${first.subName || first.name}`;
   }
   return team.name;
 }
 
 export function VolleyballProvider({ children }: { children: ReactNode }) {
+  const [photos, setPhotos] = useState<Record<string, string>>({});
   const [players, setPlayers] = useState<Player[]>([]);
   const [currentWeek, setCurrentWeek] = useState<WeekData | null>(null);
   const [ladderWeek, setLadderWeek] = useState<LadderWeekData | null>(null);
@@ -183,7 +154,7 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
       if (stored) {
         const leagueInfo: LeagueInfo = JSON.parse(stored);
         setLeague(leagueInfo);
-        await fetchLeagueData(leagueInfo.id);
+        await fetchLeagueData(leagueInfo.id, leagueInfo.joinCode);
       }
     } catch (e) {
       console.error('Failed to load league:', e);
@@ -192,10 +163,11 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const fetchLeagueData = async (leagueId: number) => {
+  const fetchLeagueData = async (leagueId: number, code: string) => {
     try {
-      const res = await apiRequest('GET', `/api/leagues/${leagueId}`);
+      const res = await apiRequest('GET', `/api/leagues/${leagueId}`, undefined, code);
       const data = await res.json();
+      setPhotos(data.photos || {});
       setPlayers(data.players || []);
       setCurrentWeek(data.currentWeek || null);
       setLadderWeek(data.ladderWeek || null);
@@ -209,7 +181,7 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
 
   const refreshData = useCallback(async () => {
     if (league) {
-      await fetchLeagueData(league.id);
+      await fetchLeagueData(league.id, league.joinCode);
     }
   }, [league]);
 
@@ -223,7 +195,7 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
     const leagueInfo: LeagueInfo = { id: data.id, name: data.name, joinCode: data.joinCode };
     setLeague(leagueInfo);
     await AsyncStorage.setItem(LEAGUE_KEY, JSON.stringify(leagueInfo));
-    await fetchLeagueData(leagueInfo.id);
+    await fetchLeagueData(leagueInfo.id, leagueInfo.joinCode);
   }, []);
 
   const joinLeague = useCallback(async (code: string) => {
@@ -232,10 +204,11 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
     const leagueInfo: LeagueInfo = { id: data.id, name: data.name, joinCode: data.joinCode };
     setLeague(leagueInfo);
     await AsyncStorage.setItem(LEAGUE_KEY, JSON.stringify(leagueInfo));
-    await fetchLeagueData(leagueInfo.id);
+    await fetchLeagueData(leagueInfo.id, leagueInfo.joinCode);
   }, []);
 
   const leaveLeague = useCallback(() => {
+    setPhotos({});
     setLeague(null);
     setPlayers([]);
     setCurrentWeek(null);
@@ -261,17 +234,32 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
     apiRequest('PUT', `/api/leagues/${league.id}/players/${id}`, { name }).catch(console.error);
   }, [league]);
 
-  const generateNewWeek = useCallback(async () => {
-    if (!league) return;
-    try {
-      const res = await apiRequest('POST', `/api/leagues/${league.id}/generate-week`);
-      const data = await res.json();
-      setCurrentWeek(data.currentWeek || null);
-      setLadderWeek(data.ladderWeek || null);
-      setHistory(data.history || history);
-    } catch (e) {
-      console.error('Generate week error:', e);
-    }
+  const savePhoto = useCallback(async (id: string, photo: string | null) => {
+    if (!league) throw new Error('No league');
+    await apiRequest('PUT', `/api/leagues/${league.id}/players/${id}/photo`, { photo }, league.joinCode);
+    setPhotos(prev => {
+      const next = { ...prev };
+      if (photo) next[id] = photo;
+      else delete next[id];
+      return next;
+    });
+  }, [league]);
+
+  const saveSubs = useCallback(async (teamId: string, subs: Substitution[]) => {
+    if (!league) throw new Error('No league');
+    const res = await apiRequest('PUT', `/api/leagues/${league.id}/substitutions`, { teamId, subs }, league.joinCode);
+    const data = await res.json();
+    setCurrentWeek(data.currentWeek || null);
+    setLadderWeek(data.ladderWeek || null);
+  }, [league]);
+
+  const generateNewWeek = useCallback(async (subs: Substitution[] = []) => {
+    if (!league) throw new Error('No league');
+    const res = await apiRequest('POST', `/api/leagues/${league.id}/generate-week`, { subs });
+    const data = await res.json();
+    setCurrentWeek(data.currentWeek || null);
+    setLadderWeek(data.ladderWeek || null);
+    setHistory(data.history || []);
   }, [league]);
 
   const swapPlayers = useCallback(async (player1Id: string, team1Id: string, player2Id: string, team2Id: string) => {
@@ -450,6 +438,7 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
     league,
     settings,
     updatePlayerName,
+    photos, savePhoto, saveSubs,
     generateNewWeek,
     swapPlayers,
     swapLadderCourtTeams,
@@ -467,7 +456,7 @@ export function VolleyballProvider({ children }: { children: ReactNode }) {
     joinLeague,
     leaveLeague,
     refreshData,
-  }), [players, currentWeek, ladderWeek, history, isLoading, league, settings, updatePlayerName, generateNewWeek, swapPlayers, swapLadderCourtTeams, submitScore, undoScore, submitLadderScore, undoLadderScore, advanceLadderRound, resetSeason, resetCurrentWeek, updateVideoUrl, getTeamRankings, getPlayerStandings, createLeague, joinLeague, leaveLeague, refreshData]);
+  }), [players, currentWeek, ladderWeek, history, isLoading, league, settings, updatePlayerName, photos, savePhoto, saveSubs, generateNewWeek, swapPlayers, swapLadderCourtTeams, submitScore, undoScore, submitLadderScore, undoLadderScore, advanceLadderRound, resetSeason, resetCurrentWeek, updateVideoUrl, getTeamRankings, getPlayerStandings, createLeague, joinLeague, leaveLeague, refreshData]);
 
   return (
     <VolleyballContext.Provider value={value}>
