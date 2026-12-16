@@ -63,6 +63,9 @@ test('weekly substitutions, playoff seeds, photo access and ladder completion', 
   for (const g of rr.semifinalGames) await score(g);
   for (const g of league.currentWeek.finalGames) await score(g);
   assert.equal(league.currentWeek.phase, 'complete');
+  // Each player played three round-robin games and two playoffs.
+  assert.ok(league.players.every((p:any) => p.seasonWins + p.seasonLosses === 5));
+  assert.equal(league.players.reduce((sum:number,p:any) => sum + p.seasonPoints, 0), 48);
   await call('generate-week', {});
   assert.ok(league.history[0].teams.some((team:any) => team.players.some((p:any) => p.subName === 'Alex')));
   assert.ok(league.currentWeek.teams.every((team:any) => team.players.every((p:any) => !p.subName)));
